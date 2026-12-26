@@ -9785,16 +9785,19 @@ html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#pan
 </style>
 <script id="phone_fit_v1">/* upright phone: shrink a box just enough that all of it shows between the neck and the bottom of the screen */
 (function () {
-  var mq = matchMedia('(max-width: 700px) and (orientation: portrait)'), queued = false;
+  var mq = matchMedia('(max-width: 700px) and (orientation: portrait)'), queued = false, idle = {};
   function fit() {
     queued = false;
     var panel = document.getElementById('panel'); if (!panel) return;
     panel.querySelectorAll('.card, .help').forEach(function (box) {
+      var q = box.querySelector('.drill .startquiz'), key = panel.getAttribute('data-sec');
+      if (mq.matches && q && !/^\s*Start/.test(q.textContent)) { var held = idle[key] || ''; if (box.style.zoom !== held) box.style.zoom = held; box.style.setProperty('--unz', 1 / (held || 1)); return; }
       if (box.style.zoom) box.style.zoom = '';
       if (!mq.matches || !box.offsetWidth) return;
       var avail = panel.getBoundingClientRect().height - 12;
       var bar = panel.querySelector(':scope > :is(.stats, .subnav, .applyhead)'); if (bar) avail -= bar.getBoundingClientRect().height + 10;
       for (var z = 0.97; z >= 0.25 && box.getBoundingClientRect().height > avail; z -= 0.03) box.style.zoom = z.toFixed(2);
+      if (q) idle[key] = box.style.zoom; box.style.setProperty('--unz', 1 / (box.style.zoom || 1));
     });
   }
   function soon() { if (!queued) { queued = true; requestAnimationFrame(fit); } }
@@ -9832,6 +9835,11 @@ addEventListener('load', function () { setTimeout(function () { var n = document
     if (sec !== panel.getAttribute('data-sec') || (!panel.scrollTop && !panel.scrollLeft)) { sec = panel.getAttribute('data-sec'); idx = 0; }
     var r = list.map(function (b) { return b.getBoundingClientRect(); }), c = r[Math.min(idx, list.length - 1)];
     var side = Math.abs(dx) > Math.abs(dy), dir = (side ? dx : dy) < 0 ? 1 : -1, best = -1, score = 1e9;
+    if (!side) {
+      var v0 = panel.getBoundingClientRect(), z = v0.width / panel.offsetWidth || 1;
+      var over = dir > 0 ? c.bottom - v0.bottom : c.top - v0.top - 60;
+      if (over * dir > 8) { panel.scrollBy({ top: over / z, behavior: 'smooth' }); return; }
+    }
     r.forEach(function (q, i) {
       var along = (side ? q.left - c.left : q.top - c.top) * dir, across = Math.abs(side ? q.top - c.top : q.left - c.left);
       if (along < 20 || (!side && across > 40)) return;
@@ -9843,7 +9851,7 @@ addEventListener('load', function () { setTimeout(function () { var n = document
     var p = panel.getBoundingClientRect(), bar = panel.querySelector(':scope > :is(.stats, .subnav, .applyhead)');
     var head = bar ? bar.getBoundingClientRect().height + 10 : 6;
     var k = p.width / panel.offsetWidth || 1; /* the panel is zoomed: screen px to scroll px */
-    panel.scrollTo({ left: panel.scrollLeft + (r[best].left - p.left - 8) / k, top: panel.scrollTop + (r[best].top - p.top - head) / k, behavior: 'smooth' });
+    panel.scrollTo({ left: panel.scrollLeft + (r[best].left - p.left - 6) / k, top: panel.scrollTop + (r[best].top - p.top - head) / k, behavior: 'smooth' });
   }
   panel.addEventListener('touchstart', function (e) {
     moved = false;
@@ -9890,6 +9898,102 @@ addEventListener('load', function () { setTimeout(function () { var n = document
   html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) > .quizhead { display: none; }
   html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) > .merged.quizpart { order: -1; margin: 0 0 8px !important; padding: 0 0 8px !important; border-top: 0 !important; border-bottom: 1px solid var(--line); min-height: 44px; }
   html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) > .row.fields { margin-top: 4px !important; }
+}
+</style>
+<style id="phone_fullwidth_v1">
+/* Upright phone: every box fills the screen width (6px edge), no neighbour peeking in. */
+@media (max-width: 700px) and (orientation: portrait) {
+  #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel { grid-template-columns: 100% 100% !important; column-gap: 12px; padding-left: 6px !important; padding-right: 6px !important; scroll-padding-left: 6px; }
+  #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel:not(:has(section.card ~ section.card, .xside, .dright, .pcol)) { grid-template-columns: 100% !important; }
+}
+</style>
+<style id="phone_quizstack_v1">
+/* Upright phone: room in the title section for All / Reset|Clear stacked under Start quiz. */
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.ivall):has(.drill .startquiz) > .merged.quizpart { min-height: 96px !important; }
+}
+</style>
+<script id="phone_quizstack_v2_js">/* upright phone: All / Reset / Clear are fixed copies under Start quiz that click the hidden originals */
+(function () {
+  var mq = matchMedia('(max-width: 700px) and (orientation: portrait)'), panel = document.getElementById('panel'), queued = false;
+  function set(el, k, v) { if (el[k] !== v) el[k] = v; }
+  function sync() {
+    queued = false;
+    panel.querySelectorAll('.card.hasquiz').forEach(function (card) {
+      var q = card.querySelector('.drill .startquiz'), all = card.querySelector('.ivall'), box = card.querySelector(':scope > .qsbox');
+      var rest = Array.prototype.filter.call(card.querySelectorAll('.ivtools.afterall > button:not(.hmbtn)'), function (b) { return /^(Reset|Clear|All)$/.test(b.textContent.trim()) && !b.hidden; });
+      var list = all && rest.length ? [all].concat(rest.slice(0, 2)) : [];
+      if (!mq.matches || !q || !list.length) { if (box) box.remove(); card.querySelectorAll('.qsorig').forEach(function (b) { b.classList.remove('qsorig'); }); return; }
+      if (!box) { box = document.createElement('div'); box.className = 'qsbox'; card.appendChild(box); }
+      while (box.children.length > list.length) box.lastChild.remove();
+      list.forEach(function (o, i) {
+        if (!o.classList.contains('qsorig')) o.classList.add('qsorig');
+        var c = box.children[i];
+        if (!c) { c = box.appendChild(document.createElement('button')); c.type = 'button'; c.addEventListener('click', function () { if (c.orig) c.orig.click(); soon(); }); }
+        c.orig = o;
+        set(c, 'textContent', o.textContent.trim()); set(c, 'disabled', o.disabled);
+      });
+    });
+  }
+  function soon() { if (!queued) { queued = true; requestAnimationFrame(sync); } }
+  new MutationObserver(soon).observe(panel, { childList: true, subtree: true, characterData: true });
+  addEventListener('resize', soon); addEventListener('load', soon); soon();
+})();
+</script>
+<style id="phone_statstack_v1">
+/* Upright phone: statistics stacked in the box's top-left corner, Streak at the bottom. */
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) > .merged.quizpart { min-height: 80px; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) :is(.drill, .drill > .row, .drill > .stats) { position: static !important; transform: none !important; translate: none !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill > .stats, html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill .streaktag { position: absolute !important; left: 12px !important; right: auto !important; bottom: auto !important; margin: 0 !important; padding: 0 !important; width: auto !important; font-size: 13px !important; line-height: 17px !important; white-space: nowrap; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill > .stats { top: 10px !important; display: flex !important; flex-direction: column; align-items: flex-start; gap: 0 !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill .streaktag { top: 44px !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill:has(> .stats > span:nth-child(3)) .streaktag { top: 61px !important; }
+  /* Ear: its sound note starts below the stack */
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(.drill .startquiz) .drill > p:not([class]) { margin-top: 40px !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card:not(.hasquiz) > p.stats { display: flex !important; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 3px !important; }
+}
+</style>
+<style id="phone_nolines_stack_v1">
+@media (max-width: 700px) and (orientation: portrait) {
+  /* no divider lines inside boxes */
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card :is(.merged, .row, .field, .drill, .quizhead, .stats, .chips, .ivtools) { border-top: 0 !important; border-bottom: 0 !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card hr { display: none !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card .qpanel { border-top: 0 !important; padding-top: 56px !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card .row.fields::before, html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card .row.fields::after { border: 0 !important; height: 0 !important; background: none !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="ear"] .card .drill .startquiz { width: 140px !important; padding-left: 4px !important; padding-right: 4px !important; white-space: nowrap; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card .qsorig { display: none !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card > .qsbox { position: absolute; top: 49px; right: 8px; width: 110px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; z-index: 3; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card > .qsbox > button { height: 26px; padding: 0; margin: 0; font: inherit; font-size: 13px; color: inherit; background: #283044; border: 1px solid #343d54; border-radius: 6px; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card > .qsbox > button:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz:has(> .qsbox) > .row.fields { margin-top: 24px !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card .ivtools.afterall > .hmbtn { position: relative; top: 4px; }
+}
+</style>
+<style id="phone_explore_howto_v1">
+/* Upright phone, Explore: "How to use" sits under the first box; the rest of the right column stays put. */
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="vertical"] > .xside { display: contents !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="vertical"] > .xside > section.card { grid-column: 2 !important; grid-row: 1 !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="vertical"] > .xside > .help.shapes { grid-column: 2 !important; grid-row: 2 !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="vertical"] > .xside > .help:not(.shapes) { grid-column: 1 !important; grid-row: 2 !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel[data-sec="vertical"] > section.card.hasquiz { grid-column: 1 !important; grid-row: 1 !important; }
+}
+</style>
+<style id="phone_startsize_v1">
+/* Upright phone: Start quiz (and the buttons under it) stay one size and place, however far a box is shrunk to fit. */
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz .drill .startquiz, html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .card.hasquiz > .qsbox { zoom: var(--unz, 1); }
+}
+</style>
+<style id="phone_subnav_row_v1">
+/* Upright phone: sub-category tabs in one row */
+@media (max-width: 700px) and (orientation: portrait) {
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel > .applyhead { width: 100% !important; max-width: 100% !important; justify-self: stretch !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .subnav.subnav { width: 100% !important; display: flex !important; flex-wrap: nowrap !important; justify-content: space-between !important; gap: 0 !important; overflow: hidden !important; }
+  html body #panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel#panel .subnav.subnav > * { flex: 1 1 auto; min-width: 0; margin: 0 !important; padding-left: 3px !important; padding-right: 3px !important; font-size: 12.5px !important; white-space: nowrap; }
 }
 </style>
 </body>
